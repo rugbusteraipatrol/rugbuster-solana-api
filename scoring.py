@@ -557,7 +557,7 @@ def score_scan_row(row: dict[str, Any], trust_stored_score: bool = True) -> dict
 # Bump when a change alters what a verdict means. The live cache is scoped to
 # this value, so a scoring change stops serving verdicts computed under the old
 # rules instead of leaking them for the rest of the cache TTL.
-SCORING_VERSION = "2026.10.12"
+SCORING_VERSION = "2026.12.15"
 
 
 # Canonical Solana mints. RugCheck returns no holder or liquidity data at all

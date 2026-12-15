@@ -286,6 +286,31 @@ def creator_history(payload: dict[str, Any], report: dict[str, Any] | None = Non
             ),
         }
     prior = history.get("prior_rugs_on_record")
+    scanned = history.get("prior_tokens_scanned_by_us")
+    if history.get("source") == "solana_scans_by_creator":
+        # Read live from our own table for a mint the collector never scanned.
+        # Zero earlier tokens is what we saw, not what the creator did: the
+        # collector sees part of the launches, so that case stays PARTIAL and
+        # the question stays listed.
+        return {
+            "status": OK if isinstance(scanned, int) and scanned > 0 else PARTIAL,
+            "creator": history.get("creator"),
+            "prior_tokens_scanned_by_us": scanned,
+            "prior_rugs_on_record": prior,
+            "creator_rug_rate": None,
+            "funding_hops": None,
+            "observed_at": history.get("observed_at"),
+            "source": history.get("source"),
+            "confirmed_incidents": {
+                "count": prior,
+                "status": OK if isinstance(prior, (int, float)) and prior >= 1 else PARTIAL,
+            },
+            "note": (
+                f"{scanned or 0} earlier token(s) by this creator in our records, "
+                f"{prior or 0} of them labelled DANGER when scanned. We record part "
+                "of the launches, not all of them."
+            ),
+        }
     return {
         "status": OK,
         "creator": history.get("creator"),

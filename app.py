@@ -189,6 +189,8 @@ def ensure_live_cache_schema() -> None:
                       ADD COLUMN IF NOT EXISTS creator_position JSONB;
                     ALTER TABLE solana_live_cache
                       ADD COLUMN IF NOT EXISTS launch_snipe JSONB;
+                    ALTER TABLE solana_live_cache
+                      ADD COLUMN IF NOT EXISTS deployer_history JSONB;
                     """
                 )
         _schema_ready = True
@@ -200,7 +202,8 @@ def fetch_live_cache(address: str) -> dict[str, Any] | None:
             cursor.execute(
                 """
                 SELECT contract_address, risk_score, label, rugcheck_score,
-                       risk_flags, token_name, token_symbol, created_at, creator_position, launch_snipe
+                       risk_flags, token_name, token_symbol, created_at, creator_position, launch_snipe,
+                       deployer_history
                 FROM solana_live_cache
                 WHERE contract_address = %s
                   AND created_at >= now() - interval '1 hour'
@@ -222,8 +225,8 @@ def insert_live_cache(address: str, result: dict[str, Any], raw_response: dict[s
                 INSERT INTO solana_live_cache (
                     contract_address, source, risk_score, label, rugcheck_score,
                     risk_flags, raw_response, token_name, token_symbol, scoring_version,
-                    creator_position, launch_snipe
-                ) VALUES (%s, 'live_rugcheck', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    creator_position, launch_snipe, deployer_history
+                ) VALUES (%s, 'live_rugcheck', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     address,
@@ -237,6 +240,7 @@ def insert_live_cache(address: str, result: dict[str, Any], raw_response: dict[s
                     SCORING_VERSION,
                     Json(result["creator_position"]) if isinstance(result.get("creator_position"), dict) else None,
                     Json(result["launch_snipe"]) if isinstance(result.get("launch_snipe"), dict) else None,
+                    Json(result["deployer_history"]) if isinstance(result.get("deployer_history"), dict) else None,
                 ),
             )
 
@@ -261,6 +265,49 @@ def request_live_rugcheck(address: str) -> dict[str, Any] | None:
                 return payload if isinstance(payload, dict) else None
         except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError, OSError):
             return None
+
+
+def creator_history_from_scans(creator: Any, address: str) -> dict[str, Any] | None:
+    """The creator's other tokens in the collector's table, for a mint the
+    collector never scanned.
+
+    Only the collector path used to carry a deployer history, so a token first
+    seen through the live path reported its creator's record as uncollected even
+    when the creator was known and their earlier tokens sat in solana_scans. A
+    DANGER label on an earlier token is counted the same way the collector's
+    own serial counter counts it. No rows returns a record saying so, with the
+    count at zero: we see part of the launches, so that is coverage, not
+    clearance. A failed query returns None and the gap stays listed.
+    """
+    if not isinstance(creator, str) or not creator.strip():
+        return None
+    creator = creator.strip()
+    try:
+        with db_connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SET LOCAL statement_timeout = 5000")
+                cursor.execute(
+                    """
+                    SELECT count(*), count(*) FILTER (WHERE upper(label) = 'DANGER')
+                    FROM solana_scans
+                    WHERE full_record->>'creator' = %s AND contract_address <> %s
+                    """,
+                    (creator, address),
+                )
+                scanned, danger = cursor.fetchone()
+    except Exception:  # noqa: BLE001 -- a gap, never a failed answer
+        return None
+    scanned, danger = int(scanned or 0), int(danger or 0)
+    return {
+        "creator": creator,
+        "prior_tokens_scanned_by_us": scanned,
+        "prior_rugs_on_record": danger,
+        "creator_rug_rate": None,
+        "funding_hops": None,
+        "serial_rugger": danger >= 1,
+        "source": "solana_scans_by_creator",
+        "observed_at": now_utc().isoformat(),
+    }
 
 
 def retrieval_times() -> dict[str, Any]:
@@ -540,6 +587,7 @@ def live_cache_result(row: dict[str, Any], address: str) -> dict[str, Any]:
     retrieved_at = state["observed_at"]
     position = _json_column(row.get("creator_position"))
     snipe = _json_column(row.get("launch_snipe"))
+    history = _json_column(row.get("deployer_history"))
     result = with_identity({
         "ok": True,
         "address": row.get("contract_address") or address,
@@ -568,6 +616,7 @@ def live_cache_result(row: dict[str, Any], address: str) -> dict[str, Any]:
         # is built so the split can see it.
         **({"creator_position": position} if isinstance(position, dict) else {}),
         **({"launch_snipe": snipe} if isinstance(snipe, dict) else {}),
+        **({"deployer_history": history} if isinstance(history, dict) else {}),
     })
     if is_servable_as_current(state):
         return result
@@ -1017,9 +1066,12 @@ def score():
         launch_origin.fill_creator(report)
         position = creator_position_module.from_report(report)
         snipe = launch_snipe_module.from_report(report)
-        result = score_live_rugcheck_report(report, position=position, snipe=snipe)
+        history = creator_history_from_scans(report.get("creator") or position.get("creator"), address)
+        result = score_live_rugcheck_report(report, history=history, position=position, snipe=snipe)
         result["creator_position"] = position
         result["launch_snipe"] = snipe
+        if history:
+            result["deployer_history"] = history
         _live_observed = now_utc().isoformat()
         try:
             insert_live_cache(address, result, report)

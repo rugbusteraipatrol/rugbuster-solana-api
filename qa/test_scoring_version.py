@@ -36,8 +36,8 @@ SCORING_FILE = REPO_ROOT / "scoring.py"
 # Bump together with SCORING_VERSION. Take the new value from the failure
 # message after reviewing the diff, never from a passing run of an unreviewed
 # change.
-EXPECTED_VERSION = "2026.10.12"
-EXPECTED_FINGERPRINT = "c3c301bf23cd4def"
+EXPECTED_VERSION = "2026.12.15"
+EXPECTED_FINGERPRINT = "ce4eeb1dd779b4d6"
 
 
 def fingerprint_of(source: str) -> str:

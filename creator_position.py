@@ -39,6 +39,7 @@ TOKEN_PROGRAMS = (
 )
 RPC_TIMEOUT_SECONDS = 4
 MAX_TRANSACTIONS = 4          # first two and last two signatures
+MAX_NEVER_HELD_READS = 24     # read the whole history before calling an account never opened
 SOLD_THRESHOLD = 0.95         # "sold" means at least this share of the peak is gone
 
 # The study this rests on. The numbers are quoted in every response so a reader
@@ -149,11 +150,12 @@ def lookup(
     try:
         signatures: list[dict[str, Any]] = []
         program_used = None
+        account_address = None
         for name, program in TOKEN_PROGRAMS:
             account = associated_token_account(creator, mint, program)
             found = call("getSignaturesForAddress", [account, {"limit": 1000}]) or []
             if found:
-                signatures, program_used = found, name
+                signatures, program_used, account_address = found, name, account
                 break
         observed_at = datetime.now(timezone.utc).isoformat()
         if not signatures:
@@ -186,6 +188,37 @@ def lookup(
             balance = _creator_balance(tx or {}, creator, mint)
             if balance is not None:
                 points.append((signature.get("blockTime"), balance, index_of[signature["signature"]], signature["signature"]))
+        if not points and len(ordered) <= MAX_NEVER_HELD_READS:
+            # The creator's token-account address turns up in other people's
+            # trades (launchpad programs pass it along) without the account ever
+            # being opened. Before calling that unreadable, read the rest of a
+            # short history; if none of it shows a balance and the account does
+            # not exist now, the creator's own wallet never held the token.
+            for signature in ordered:
+                if signature["signature"] in transactions:
+                    continue
+                tx = call(
+                    "getTransaction",
+                    [signature["signature"], {"encoding": "jsonParsed", "maxSupportedTransactionVersion": 1}],
+                )
+                if _creator_balance(tx or {}, creator, mint) is not None:
+                    break
+            else:
+                info = call("getAccountInfo", [account_address, {"encoding": "jsonParsed"}])
+                if isinstance(info, dict) and info.get("value") is None:
+                    return {
+                        "status": "none",
+                        "creator": creator,
+                        "share_at_creation_pct": 0.0,
+                        "current_share_pct": 0.0,
+                        "transactions_on_record": len(ordered),
+                        "observed_at": observed_at,
+                        "source": "solana_rpc",
+                        "note": (
+                            "The creator's own token account was never opened; its address only "
+                            "appears in other wallets' trades. Side wallets are not traced here."
+                        ),
+                    }
         if not points:
             return unavailable("creator balance not readable from transactions", creator)
         first_time, first_balance, _, first_signature = points[0]

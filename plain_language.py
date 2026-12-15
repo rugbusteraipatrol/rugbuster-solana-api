@@ -71,7 +71,7 @@ def not_established(evidence: dict[str, Any]) -> list[str]:
             )
 
     creator = _dimension(evidence, "creator_history")
-    if str(creator.get("status") or "").upper() in {"NOT_COLLECTED", "NOT_QUERIED", "FETCH_FAILED", "UNKNOWN"}:
+    if str(creator.get("status") or "").upper() in {"NOT_COLLECTED", "NOT_QUERIED", "FETCH_FAILED", "UNKNOWN", "PARTIAL"}:
         gaps.append("what this deployer's previous tokens did")
 
     incidents = creator.get("confirmed_incidents")
