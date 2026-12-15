@@ -186,7 +186,7 @@ def test_the_headline_is_a_finding_about_the_deployer_not_a_refusal():
     }
     out = describe(payload)
     assert out["verdict_basis"] == FINDING
-    assert "3 earlier tokens by this creator rugged" in out["verdict_summary"]
+    assert "3 earlier tokens by this creator rated DANGER when we scanned them" in out["verdict_summary"]
     # `prior_rugs_on_record` is already net of the token itself; the sentence
     # repeats the number and does not subtract again.
     assert "what this deployer's previous tokens did" not in out["not_established"]

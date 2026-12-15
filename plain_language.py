@@ -189,12 +189,12 @@ def _history_sentence(history: dict[str, Any]) -> str:
     parts: list[str] = []
     if isinstance(prior, (int, float)) and prior >= 1:
         count = int(prior)
-        parts.append(f"{count} earlier token{'s' if count != 1 else ''} by this creator rugged")
+        parts.append(f"{count} earlier token{'s' if count != 1 else ''} by this creator rated DANGER when we scanned them")
     if isinstance(rate, (int, float)):
         parts.append(f"creator rug rate {rate:g}%")
-    detail = "; ".join(parts) or "this creator's earlier tokens rugged"
+    detail = "; ".join(parts) or "this creator's earlier tokens were rated high risk"
     return (
-        f"This deployer has done this before: {detail}. That is a finding about "
+        f"This creator's record counts against it: {detail}. That is a finding about "
         "the creator's record, not a measurement of this token's current market."
     )
 
