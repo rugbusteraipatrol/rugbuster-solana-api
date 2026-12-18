@@ -118,12 +118,13 @@ def _free_daily_limit():
         return response
     keys = quota.caller_keys(ip, user_agent)
     try:
-        calls = quota.count_call(db_connect, keys)
+        counts = quota.count_calls(db_connect, keys)
     except Exception:
         return None
-    if not quota.over_limit(calls):
+    cap = quota.over_free_caps(keys, counts)
+    if cap is None:
         return None
-    response = jsonify(with_identity(quota.limit_answer(address, paid_url)))
+    response = jsonify(with_identity(quota.limit_answer(address, paid_url, cap)))
     response.status_code = 402
     return response
 

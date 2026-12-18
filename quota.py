@@ -7,7 +7,10 @@ points to the paid route /x402/score ($0.01 USDC on Solana), which is unaffected
 
 A caller is counted under its IP address and, for a program that names itself,
 also under that name, so a program spread over many IPs still shares one
-allowance. Browser and generic library User-Agents are counted by IP only, so
+allowance. Since 2026-12-18 a self-named program gets BOT_FREE_PER_DAY (20)
+under its name, while each IP keeps FREE_PER_DAY (100): one bot (NovaScanner)
+was calling ~1,100 times a day across rotating IPs. Bots that need more write
+for a free API key, so we learn who they are. Browser and generic library User-Agents are counted by IP only, so
 one python-requests user cannot use up another's allowance. Our own bot is not
 counted.
 
@@ -35,6 +38,7 @@ import secrets
 from datetime import datetime, timezone
 
 FREE_PER_DAY = int(os.getenv("SCORE_FREE_PER_DAY", "100"))
+BOT_FREE_PER_DAY = int(os.getenv("SCORE_BOT_FREE_PER_DAY", "20"))
 SALT = os.getenv("SCORE_QUOTA_SALT", "rugbuster-score-quota")
 CONTACT = "fedja@rugbuster.io"
 
@@ -105,6 +109,19 @@ def caller_keys(ip: str, user_agent: str) -> list[str]:
     if ua and not ua.lower().startswith(GENERIC_AGENTS):
         keys.append(f"ua:{ua[:200]}")
     return keys
+
+
+def free_cap(key: str) -> int:
+    """Free daily cap for one caller key: named programs get less than an IP."""
+    return BOT_FREE_PER_DAY if key.startswith("ua:") else FREE_PER_DAY
+
+
+def over_free_caps(keys: list[str], counts: list[int]) -> int | None:
+    """The cap that was passed, or None while every key is within its cap."""
+    for key, calls in zip(keys, counts):
+        if calls > free_cap(key):
+            return free_cap(key)
+    return None
 
 
 def hashed(key: str, day: str) -> str:
@@ -254,13 +271,14 @@ def app_limit_answer(address: str, paid_url: str) -> dict:
     return answer
 
 
-def limit_answer(address: str, paid_url: str) -> dict:
+def limit_answer(address: str, paid_url: str, free_per_day: int | None = None) -> dict:
+    free_per_day = free_per_day or FREE_PER_DAY
     return {
         "ok": False,
         "error": "free_daily_limit",
-        "free_per_day": FREE_PER_DAY,
+        "free_per_day": free_per_day,
         "message": (
-            f"The free limit of {FREE_PER_DAY} checks per day is used up. "
+            f"The free limit of {free_per_day} checks per day is used up. "
             "Pay per check over x402 at paid_url ($0.01 USDC on Solana), "
             f"or write to {CONTACT} for an API key (free during the beta)."
         ),

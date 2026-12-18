@@ -48,6 +48,7 @@ def db(monkeypatch):
     fake = FakeDb()
     monkeypatch.setattr(app_module, "db_connect", fake.connect)
     monkeypatch.setattr(quota, "FREE_PER_DAY", 3)
+    monkeypatch.setattr(quota, "BOT_FREE_PER_DAY", 2)
     # Keep the real /score from touching the network or a database.
     monkeypatch.setattr(app_module, "fetch_latest_scan", lambda address: (_ for _ in ()).throw(RuntimeError("no db")))
     return fake
@@ -61,8 +62,8 @@ def call(ua, ip="1.2.3.4"):
 
 def test_named_program_is_counted_across_ips(db):
     statuses = [call("Purpump/0.1 (personal research app)", ip=f"10.0.0.{i}").status_code for i in range(5)]
-    assert statuses[:3] == [503, 503, 503]  # passed the limit check, then hit the (disabled) db
-    assert statuses[3:] == [402, 402]
+    assert statuses[:2] == [503, 503]  # passed the limit check, then hit the (disabled) db
+    assert statuses[2:] == [402, 402, 402]
 
 
 def test_browsers_are_counted_per_ip_only(db):
@@ -73,7 +74,7 @@ def test_browsers_are_counted_per_ip_only(db):
 
 
 def test_limit_answer_points_to_paid_route(db):
-    for _ in range(3):
+    for _ in range(2):
         call("memecoin-scanner-research/1.0")
     r = call("memecoin-scanner-research/1.0")
     body = r.get_json()
@@ -81,6 +82,17 @@ def test_limit_answer_points_to_paid_route(db):
     assert body["error"] == "free_daily_limit"
     assert body["paid_url"].endswith(f"/x402/score?address={MINT}")
     assert body["price"]["amount"] == "0.01"
+    assert body["free_per_day"] == 2
+
+
+def test_named_bot_on_one_ip_gets_bot_cap_but_browser_on_same_ip_keeps_ip_cap(db):
+    statuses = [call("NovaScanner/2.0", ip="7.7.7.7").status_code for _ in range(3)]
+    assert statuses == [503, 503, 402]
+    # The bot's 3 calls also count on the IP (cap 3), so a browser there is now over too.
+    assert call("Mozilla/5.0", ip="7.7.7.7").status_code == 402
+    assert call("Mozilla/5.0", ip="7.7.7.8").status_code != 402
+    body = call("NovaScanner/2.0", ip="7.7.7.9").get_json()
+    assert body["free_per_day"] == 2
 
 
 def test_own_bot_is_never_counted(db):
