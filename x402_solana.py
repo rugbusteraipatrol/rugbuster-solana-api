@@ -122,10 +122,10 @@ class _CdpAuthProvider:
     """Adapt Coinbase's CDP x402 auth headers to the x402 SDK protocol."""
 
     def __init__(self, settings: X402Settings) -> None:
-        from cdp.x402.x402 import create_cdp_auth_headers
+        from cdp_auth import create_auth_headers
 
-        self._create_headers = create_cdp_auth_headers(
-            settings.cdp_api_key_id, settings.cdp_api_key_secret
+        self._create_headers = create_auth_headers(
+            settings.cdp_api_key_id, settings.cdp_api_key_secret, settings.facilitator_url
         )
 
     def get_auth_headers(self):
